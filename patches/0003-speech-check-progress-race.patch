@@ -1,0 +1,51 @@
+Wait for the speech check's progress updates before going on.
+
+Upstream (app/audio/speech_check.py, get_transcript) sends progress updates from
+its worker thread without waiting for them. Each one commits on the job's
+database session, so one still under way when the job reads its word list fails
+the job with "This session is provisioning a new connection; concurrent
+operations are not permitted", after the whole movie has been transcribed.
+
+Retire this patch when upstream waits for the updates or gives them a session of
+their own.
+
+diff --git a/app/audio/speech_check.py b/app/audio/speech_check.py
+index 0fd7c52..eb12879 100644
+--- a/app/audio/speech_check.py
++++ b/app/audio/speech_check.py
+@@ -20,6 +20,7 @@ off entirely caught no more, at 3x the runtime.
+ """
+ 
+ import asyncio
++import concurrent.futures
+ import json
+ import logging
+ import os
+@@ -196,9 +197,16 @@ async def get_transcript(
+     loop = asyncio.get_running_loop()
+     cancelled = threading.Event()
+ 
++    updates: list[concurrent.futures.Future] = []
++    one_at_a_time = asyncio.Lock()
++
++    async def update(fraction: float) -> None:
++        async with one_at_a_time:
++            await on_progress(fraction)
++
+     def report(fraction: float) -> None:
+         if on_progress is not None:
+-            asyncio.run_coroutine_threadsafe(on_progress(fraction), loop)
++            updates.append(asyncio.run_coroutine_threadsafe(update(fraction), loop))
+ 
+     try:
+         segments = await asyncio.to_thread(
+@@ -209,6 +217,9 @@ async def get_transcript(
+         # next segment rather than burning CPU for the rest of the movie.
+         cancelled.set()
+         raise
++    # on_progress uses the caller's database session, which must be free again
++    # before the caller goes on.
++    await asyncio.gather(*map(asyncio.wrap_future, updates), return_exceptions=True)
+     if segments is None:
+         return []
+     await asyncio.to_thread(_save_cached, cache_path, signature, segments)

@@ -9,7 +9,7 @@
 > documentation is accurate and fully applicable — see the Documentation section of
 > `instructions.md` for links.
 
-[Vulgarr](https://github.com/dpresti/vulgarr) reads a movie's subtitles, finds the words on your list, and adds a second audio track to the file with those moments muted. This package turns on Vulgarr's sign-in, connects it to Radarr and Sonarr on the same server with the API keys they publish, mounts media at the same paths they use, and carries two patches: one gives the muted track its own language, so that a media player can pick it per user, and one makes stopping Vulgarr mid-swap safe.
+[Vulgarr](https://github.com/dpresti/vulgarr) reads a movie's subtitles, finds the words on your list, and adds a second audio track to the file with those moments muted. This package turns on Vulgarr's sign-in, connects it to Radarr and Sonarr on the same server with the API keys they publish, mounts media at the same paths they use, and carries three patches: one gives the muted track its own language, so that a media player can pick it per user, and two fix upstream bugs that can lose a movie or fail a job.
 
 - **Upstream repo:** <https://github.com/dpresti/vulgarr>
 - **Wrapper repo:** <https://github.com/jakemparker/vulgarr-startos>
@@ -57,7 +57,7 @@ The upstream image with the files in `patches/` applied to its Python source and
 
 Vulgarr runs as uid 1000, the uid Radarr, Sonarr and the file managers use for media.
 
-**The patches.** Upstream labels the muted track with the language of the track it was made from, whatever the setting says, so both tracks of an English movie are English and no player can tell them apart by language. `patches/0001-clean-track-language.patch` makes the setting win. Without the variable, behaviour is upstream's. `patches/0002-swap-survives-shutdown.patch` stops a movie from going missing when Vulgarr is stopped while it swaps the new file in.
+**The patches.** Upstream labels the muted track with the language of the track it was made from, whatever the setting says, so both tracks of an English movie are English and no player can tell them apart by language. `patches/0001-clean-track-language.patch` makes the setting win. Without the variable, behaviour is upstream's. `patches/0002-swap-survives-shutdown.patch` stops a movie from going missing when Vulgarr is stopped while it swaps the new file in. `patches/0003-speech-check-progress-race.patch` stops the speech check from failing a job as it finishes.
 
 ## Volume and Data Layout
 
