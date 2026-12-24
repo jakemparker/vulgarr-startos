@@ -1,0 +1,41 @@
+Finish swapping the new movie file in when Vulgarr is stopped mid-swap.
+
+Upstream (app/mux/remux.py, remux_with_clean_track) moves the original movie to
+the backup folder in one thread call and puts the new file in its place in a
+second, from a shielded coroutine. Shielding doesn't survive the event loop
+closing, so a stop during the move lets the move finish and skips the second
+step: the movie is gone from the library, and the next start deletes the new
+file as an orphan. One thread call for both steps closes the gap.
+
+Retire this patch when upstream no longer awaits between the two steps.
+
+diff --git a/app/mux/remux.py b/app/mux/remux.py
+index 57f8be5..e8f8e50 100644
+--- a/app/mux/remux.py
++++ b/app/mux/remux.py
+@@ -468,17 +468,21 @@ async def remux_with_clean_track(
+     # correctly swapped in (or restored on failure) either way -- the job row
+     # may end up marked "cancelled" even though the file was actually
+     # finished, which is the better of the two outcomes.
+-    async def _finalize_swap() -> None:
+-        await asyncio.to_thread(shutil.move, str(video_path), str(backup_path))
++    #
++    # Both steps run in one thread call: a shutdown cancels every coroutine,
++    # shielded or not, and one waiting between two calls would never reach the
++    # second, leaving video_path missing.
++    def _finalize_swap() -> None:
++        shutil.move(str(video_path), str(backup_path))
+         try:
+             tmp_path.replace(video_path)
+         except Exception:
+             # Best-effort restore of the original if the final swap somehow fails.
+-            await asyncio.to_thread(shutil.move, str(backup_path), str(video_path))
++            shutil.move(str(backup_path), str(video_path))
+             tmp_path.unlink(missing_ok=True)
+             raise
+ 
+-    await asyncio.shield(asyncio.create_task(_finalize_swap()))
++    await asyncio.shield(asyncio.to_thread(_finalize_swap))
+ 
+     if not keep_backup:
+         # Backups disabled -- the original still had to be moved aside above for

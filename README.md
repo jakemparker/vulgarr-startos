@@ -9,7 +9,7 @@
 > documentation is accurate and fully applicable — see the Documentation section of
 > `instructions.md` for links.
 
-[Vulgarr](https://github.com/dpresti/vulgarr) reads a movie's subtitles, finds the words on your list, and adds a second audio track to the file with those moments muted. This package turns on Vulgarr's sign-in, connects it to Radarr and Sonarr on the same server with the API keys they publish, mounts media at the same paths they use, and carries one patch that gives the muted track its own language, so that a media player can pick it per user.
+[Vulgarr](https://github.com/dpresti/vulgarr) reads a movie's subtitles, finds the words on your list, and adds a second audio track to the file with those moments muted. This package turns on Vulgarr's sign-in, connects it to Radarr and Sonarr on the same server with the API keys they publish, mounts media at the same paths they use, and carries two patches: one gives the muted track its own language, so that a media player can pick it per user, and one makes stopping Vulgarr mid-swap safe.
 
 - **Upstream repo:** <https://github.com/dpresti/vulgarr>
 - **Wrapper repo:** <https://github.com/jakemparker/vulgarr-startos>
@@ -57,7 +57,7 @@ The upstream image with the files in `patches/` applied to its Python source and
 
 Vulgarr runs as uid 1000, the uid Radarr, Sonarr and the file managers use for media.
 
-**The patch.** Upstream labels the muted track with the language of the track it was made from, whatever the setting says, so both tracks of an English movie are English and no player can tell them apart by language. `patches/0001-clean-track-language.patch` makes the setting win. Without the variable, behaviour is upstream's.
+**The patches.** Upstream labels the muted track with the language of the track it was made from, whatever the setting says, so both tracks of an English movie are English and no player can tell them apart by language. `patches/0001-clean-track-language.patch` makes the setting win. Without the variable, behaviour is upstream's. `patches/0002-swap-survives-shutdown.patch` stops a movie from going missing when Vulgarr is stopped while it swaps the new file in.
 
 ## Volume and Data Layout
 
@@ -102,7 +102,7 @@ Before every start, the `configure` oneshot runs `image/startos_setup.py`, which
 | `webhook_token`                                          | Every start              | From `store.json`                                          |
 | `radarr_url`, `radarr_api_key`, and the same for Sonarr  | Every start, while connected | The app's bridge address and published API key          |
 | `bazarr_url`                                             | Every start, while connected | Bazarr's bridge address                                 |
-| An app's URL and API key                                 | First start after it is disconnected | Empty                                           |
+| An app's URL                                             | First start after it is disconnected | Empty                                           |
 
 **Upstream ships with no sign-in, and shows API keys in its settings.** An empty password hash matches no password, so the UI stays locked until Set Admin Password runs. Every other setting is the user's.
 

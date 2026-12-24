@@ -76,6 +76,12 @@ export const wordList = sdk.Action.withInput(
     ]
     if (!words.length)
       throw new Error(i18n('Enter at least one word or phrase'))
+    // Vulgarr drops punctuation, and what is left would match unrelated lines.
+    const blank = words.find((w) => !/[\p{L}\p{N}]/u.test(w))
+    if (blank)
+      throw new Error(
+        i18n('Needs a letter or number: ${word}', { word: blank }),
+      )
     const long = words.find((w) => w.length > maxTermLength)
     if (long) throw new Error(i18n('Too long: ${word}', { word: long }))
     await runSetup(effects, 'words-set', words)

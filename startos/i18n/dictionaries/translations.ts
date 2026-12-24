@@ -46,6 +46,7 @@ export default {
     41: 'Vulgarr silencia ahora estas palabras y frases.',
     42: 'Establezca la contraseña de administrador antes de iniciar sesión',
     43: 'Conecte Radarr, donde Vulgarr encuentra sus películas',
+    44: 'Necesita una letra o un número: ${word}',
   },
   de_DE: {
     0: 'Weboberfläche',
@@ -92,6 +93,7 @@ export default {
     41: 'Vulgarr schaltet jetzt diese Wörter und Ausdrücke stumm.',
     42: 'Legen Sie das Admin-Passwort fest, bevor Sie sich anmelden',
     43: 'Verbinden Sie Radarr, wo Vulgarr Ihre Filme findet',
+    44: 'Braucht einen Buchstaben oder eine Zahl: ${word}',
   },
   pl_PL: {
     0: 'Interfejs WWW',
@@ -138,6 +140,7 @@ export default {
     41: 'Vulgarr wycisza teraz te słowa i zwroty.',
     42: 'Ustaw hasło administratora przed zalogowaniem',
     43: 'Połącz Radarr, w którym Vulgarr znajduje filmy',
+    44: 'Wymaga litery lub cyfry: ${word}',
   },
   fr_FR: {
     0: 'Interface web',
@@ -184,5 +187,6 @@ export default {
     41: 'Vulgarr rend désormais muets ces mots et expressions.',
     42: 'Définissez le mot de passe administrateur avant de vous connecter',
     43: 'Connectez Radarr, où Vulgarr trouve vos films',
+    44: 'Doit contenir une lettre ou un chiffre : ${word}',
   },
 } satisfies Record<string, LangDict>

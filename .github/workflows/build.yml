@@ -44,7 +44,7 @@ jobs:
         run: |
           version=$(sed -n 's/^FROM .*vulgarr:\([0-9.]*\)@.*/\1/p' Dockerfile)
           git clone -q --depth 1 --branch "v$version" https://github.com/dpresti/vulgarr "$RUNNER_TEMP/vulgarr"
-          cp tests/test_clean_track_language.py "$RUNNER_TEMP/vulgarr/tests/"
+          cp tests/test_*.py "$RUNNER_TEMP/vulgarr/tests/"
           docker run --rm --entrypoint sh \
             -v "$RUNNER_TEMP/vulgarr/tests:/app/tests:ro" \
             -v "$RUNNER_TEMP/vulgarr/requirements-dev.txt:/app/requirements-dev.txt:ro" \

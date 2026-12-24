@@ -33,7 +33,7 @@ espeak-ng -v en-us -s 130 -w "$work/3.wav" "Damn, what a beautiful evening."
 ffmpeg -v error -y -f lavfi -i testsrc=size=320x180:rate=10:duration=50 \
   -f lavfi -i "sine=frequency=120:duration=50" -i "$work/1.wav" -i "$work/2.wav" -i "$work/3.wav" \
   -filter_complex "[1]volume=0.2[h];[2]adelay=5000[a];[3]adelay=20000[b];[4]adelay=38000[c];[h][a][b][c]amix=inputs=4:normalize=0:duration=first[out]" \
-  -map 0:v -map "[out]" -c:v libx264 -preset ultrafast -c:a aac -metadata:s:a:0 language=eng "$clip"
+  -map 0:v -map "[out]" -c:v libx264 -preset ultrafast -c:a aac -metadata:s:a:0 language=eng -disposition:a:0 default "$clip"
 line2=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$work/2.wav")
 line2_end=$(awk "BEGIN{print 20 + $line2}")
 stamp() { awk "BEGIN{t=$1; printf \"00:00:%06.3f\", t}" | tr . ,; }
@@ -85,6 +85,7 @@ same "Clean track language" "$(setting clean_track_language)" vol
 same "Radarr address" "$(setting radarr_url)" http://radarr-smoke:7878
 apply "$settings" '{}'
 same "disconnecting clears the address" "$(setting radarr_url)" ""
+same "disconnecting keeps the key" "$(setting radarr_api_key)" test-key
 apply "$settings" "$radarr"
 
 # --- The Word List action.

@@ -19,7 +19,9 @@ from app.db.session import bump_wordlist_version, get_session, get_setting, init
 from app.domain import Severity
 
 # Which app connections StartOS wrote last time, so that disconnecting an app
-# clears its connection without touching one the user typed in by hand.
+# clears its address without touching one the user typed in by hand. Without an
+# address Vulgarr leaves the app alone, so its key can stay: Bazarr's is typed in
+# by the user, and an app is also missing here while it is being reinstalled.
 MANAGED_APPS_KEY = "startos_managed_apps"
 
 
@@ -36,7 +38,6 @@ async def apply(data: dict) -> None:
         for app in await get_setting(session, MANAGED_APPS_KEY) or []:
             if app not in apps:
                 await set_setting(session, f"{app}_url", "")
-                await set_setting(session, f"{app}_api_key", "")
         for app, values in apps.items():
             for name, value in values.items():
                 await set_setting(session, f"{app}_{name}", value)

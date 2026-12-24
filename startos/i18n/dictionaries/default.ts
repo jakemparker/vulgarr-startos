@@ -45,6 +45,7 @@ const dict = {
   'Vulgarr now mutes these words and phrases.': 41,
   'Set the admin password before signing in': 42,
   'Connect Radarr, where Vulgarr finds your movies': 43,
+  'Needs a letter or number: ${word}': 44,
 } as const
 
 /**
