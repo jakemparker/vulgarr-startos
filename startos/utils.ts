@@ -45,7 +45,7 @@ export const hasMediaStorage = (
 
 export const mediaStorageRequiredReason = () =>
   i18n(
-    'Choose the storage that holds your movies, or give Vulgarr read/write access to the shared volume they are on',
+    'Choose the storage that holds your movies and shows, or give Vulgarr read/write access to the shared volume they are on',
   )
 
 export const dataMounts = () =>

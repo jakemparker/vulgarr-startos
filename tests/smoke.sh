@@ -25,11 +25,11 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 same() { [ "$2" = "$3" ] && echo "ok: $1" || fail "$1: expected '$3', got '$2'"; }
 
 # --- A 50 s clip: three spoken lines over a quiet hum, English audio track. Only
-# the second line holds the phrase, and the third has "damn" on its own.
+# the second line holds the phrase, and the third has "great" on its own.
 mkdir -p "$(dirname "$clip")"
 espeak-ng -v en-us -s 130 -w "$work/1.wav" "Good morning everyone. The weather is lovely today."
-espeak-ng -v en-us -s 130 -w "$work/2.wav" "I went down to the river, and god dammit, the old boat was gone again."
-espeak-ng -v en-us -s 130 -w "$work/3.wav" "Damn, what a beautiful evening."
+espeak-ng -v en-us -s 130 -w "$work/2.wav" "I went down to the river, and great scott, the old boat was gone again."
+espeak-ng -v en-us -s 130 -w "$work/3.wav" "Great, what a beautiful evening."
 ffmpeg -v error -y -f lavfi -i testsrc=size=320x180:rate=10:duration=50 \
   -f lavfi -i "sine=frequency=120:duration=50" -i "$work/1.wav" -i "$work/2.wav" -i "$work/3.wav" \
   -filter_complex "[1]volume=0.2[h];[2]adelay=5000[a];[3]adelay=20000[b];[4]adelay=38000[c];[h][a][b][c]amix=inputs=4:normalize=0:duration=first[out]" \
@@ -44,12 +44,12 @@ Good morning everyone. The weather is lovely today.
 
 2
 00:00:20,000 --> $(stamp "$line2_end")
-I went down to the river, and god dammit,
+I went down to the river, and great scott,
 the old boat was gone again.
 
 3
 00:00:38,000 --> 00:00:41,000
-Damn, what a beautiful evening.
+Great, what a beautiful evening.
 SRT
 chmod -R a+rwX "$work"
 original_audio=$(ffmpeg -v error -i "$clip" -map 0:a:0 -c copy -f md5 -)
@@ -89,7 +89,7 @@ same "disconnecting keeps the key" "$(setting radarr_api_key)" test-key
 apply "$settings" "$radarr"
 
 # --- The Word List action.
-words='["god damn","goddamn","god dammit","goddammit","god damnit","goddamnit","goddamned","god damned"]'
+words='["great scott","greatscott","great scot"]'
 [ "$(setup words-get null | jq length)" -gt 50 ] || fail "default word list is missing"
 version=$(setting wordlist_version)
 setup words-set "$words"
@@ -107,7 +107,7 @@ same "settings without a password" "$(status $url/settings)" 401
 same "setup wizard without a password" "$(status $url/setup)" 401
 same "settings with a wrong password" "$(status -u admin:wrong $url/settings)" 401
 same "settings with the password" "$(status -u "admin:$password" $url/settings)" 200
-same "word list survives a start" "$(setup words-get null | jq length)" 8
+same "word list survives a start" "$(setup words-get null | jq length)" 3
 
 # --- Process the clip.
 wait_for_job() {

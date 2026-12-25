@@ -25,7 +25,7 @@ export const connectApps = sdk.Action.withInput(
   async () => ({
     name: i18n('Connect Apps'),
     description: i18n(
-      'Choose which apps on this server Vulgarr works with. Radarr’s and Sonarr’s addresses and API keys are filled in and kept up to date for you. Changing the selection restarts Vulgarr, which interrupts a movie being processed.',
+      'Choose which apps on this server Vulgarr works with. Radarr’s and Sonarr’s addresses and API keys are filled in and kept up to date for you. Changing the selection restarts Vulgarr, which interrupts anything being processed.',
     ),
     warning: null,
     allowedStatuses: 'any',

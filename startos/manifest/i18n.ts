@@ -1,26 +1,26 @@
 export const short = {
-  en_US: 'Add a track with the words you choose muted to your movies and shows',
+  en_US:
+    'Self-hosted profanity and nudity filter for your Plex or Jellyfin library',
   es_ES:
-    'Añade a tus películas y series una pista con las palabras que elijas silenciadas',
+    'Filtro de lenguaje soez y desnudos para su biblioteca de Plex o Jellyfin',
   de_DE:
-    'Fügt Filmen und Serien eine Tonspur hinzu, in der gewählte Wörter stumm sind',
-  pl_PL:
-    'Dodaje do filmów i seriali ścieżkę dźwiękową z wyciszonymi wybranymi słowami',
+    'Filter für Schimpfwörter und Nacktszenen in Ihrer Plex- oder Jellyfin-Mediathek',
+  pl_PL: 'Filtr wulgaryzmów i nagości dla Twojej biblioteki Plex lub Jellyfin',
   fr_FR:
-    'Ajoute à vos films et séries une piste où les mots choisis sont muets',
+    'Filtre de grossièretés et de nudité pour votre médiathèque Plex ou Jellyfin',
 }
 
 export const long = {
   en_US:
-    'Vulgarr reads the subtitles of your movies and TV shows, finds the words and phrases on your list, and adds a second audio track to each file with just those moments muted. The original audio stays untouched, so each person can choose which track to hear in Jellyfin or another player.',
+    'Vulgarr is a self-hosted profanity and nudity filter that works alongside Radarr, Sonarr, Bazarr, and Plex or Jellyfin. Its audio filter matches subtitles against a word list you can edit and adds a second, selectable “Clean” audio track with the matches muted, leaving the original track untouched. Its video filter scans for nudity and explicit scenes with a classifier that runs on your server and creates a separate copy with them blurred, with the option to review every scene first. The two filters work independently, and you choose which movies, shows, or seasons to use them on.',
   es_ES:
-    'Vulgarr lee los subtítulos de sus películas y series, busca las palabras y frases de su lista y añade a cada archivo una segunda pista de audio con solo esos momentos silenciados. El audio original no se modifica, así que cada persona puede elegir qué pista escuchar en Jellyfin u otro reproductor.',
+    'Vulgarr es un filtro autoalojado de lenguaje soez y desnudos que funciona junto a Radarr, Sonarr, Bazarr y Plex o Jellyfin. Su filtro de audio compara los subtítulos con una lista de palabras que puede editar y añade una segunda pista de audio seleccionable, «Clean», con las coincidencias silenciadas, sin tocar la pista original. Su filtro de vídeo busca desnudos y escenas explícitas con un clasificador que se ejecuta en su servidor y crea una copia aparte con ellos difuminados, con la opción de revisar antes cada escena. Los dos filtros funcionan de forma independiente, y usted elige en qué películas, series o temporadas usarlos.',
   de_DE:
-    'Vulgarr liest die Untertitel Ihrer Filme und Serien, findet die Wörter und Ausdrücke auf Ihrer Liste und fügt jeder Datei eine zweite Tonspur hinzu, in der nur diese Stellen stumm sind. Der Originalton bleibt unverändert, sodass jede Person in Jellyfin oder einem anderen Player wählen kann, welche Spur sie hört.',
+    'Vulgarr ist ein selbst gehosteter Filter für Schimpfwörter und Nacktszenen, der mit Radarr, Sonarr, Bazarr und Plex oder Jellyfin zusammenarbeitet. Der Audiofilter vergleicht Untertitel mit einer Wortliste, die Sie bearbeiten können, und fügt eine zweite, auswählbare Tonspur „Clean“ hinzu, in der die Treffer stumm sind. Die Originalspur bleibt unverändert. Der Videofilter sucht mit einem Klassifikator, der auf Ihrem Server läuft, nach Nacktheit und expliziten Szenen und erstellt eine separate Kopie, in der sie unscharf sind. Auf Wunsch prüfen Sie vorher jede Szene. Beide Filter arbeiten unabhängig voneinander, und Sie wählen, für welche Filme, Serien oder Staffeln Sie sie verwenden.',
   pl_PL:
-    'Vulgarr czyta napisy do filmów i seriali, znajduje słowa i zwroty z Twojej listy i dodaje do każdego pliku drugą ścieżkę dźwiękową, w której wyciszone są tylko te momenty. Oryginalny dźwięk pozostaje nienaruszony, więc każdy może wybrać, której ścieżki słucha w Jellyfin lub innym odtwarzaczu.',
+    'Vulgarr to samodzielnie hostowany filtr wulgaryzmów i nagości, który współpracuje z Radarr, Sonarr, Bazarr oraz Plex lub Jellyfin. Filtr dźwięku porównuje napisy z listą słów, którą można edytować, i dodaje drugą ścieżkę dźwiękową do wyboru, „Clean”, z wyciszonymi trafieniami, nie zmieniając oryginalnej ścieżki. Filtr obrazu wyszukuje nagość i sceny o wyraźnie seksualnym charakterze za pomocą klasyfikatora działającego na Twoim serwerze i tworzy osobną kopię, w której są one rozmyte, z możliwością wcześniejszego przejrzenia każdej sceny. Oba filtry działają niezależnie, a Ty wybierasz, dla których filmów, seriali lub sezonów ich użyć.',
   fr_FR:
-    'Vulgarr lit les sous-titres de vos films et séries, trouve les mots et expressions de votre liste et ajoute à chaque fichier une seconde piste audio où seuls ces passages sont muets. L’audio d’origine reste intact : chacun choisit la piste qu’il écoute dans Jellyfin ou un autre lecteur.',
+    'Vulgarr est un filtre auto-hébergé de grossièretés et de nudité qui fonctionne avec Radarr, Sonarr, Bazarr et Plex ou Jellyfin. Son filtre audio compare les sous-titres à une liste de mots modifiable et ajoute une seconde piste audio sélectionnable, « Clean », où les correspondances sont muettes, sans toucher à la piste d’origine. Son filtre vidéo recherche la nudité et les scènes explicites avec un classificateur qui s’exécute sur votre serveur et crée une copie distincte où elles sont floutées, avec la possibilité de vérifier d’abord chaque scène. Les deux filtres sont indépendants, et vous choisissez les films, séries ou saisons auxquels les appliquer.',
 }
 
 export const radarrDescription = {
@@ -64,26 +64,26 @@ export const bazarrDescription = {
 
 export const filebrowserDescription = {
   en_US:
-    'Optional. Lets Vulgarr work on movies kept in FileBrowser Quantum. Selected in Media Storage.',
+    'Optional. Lets Vulgarr work on movies and shows kept in FileBrowser Quantum. Selected in Media Storage.',
   es_ES:
-    'Opcional. Permite que Vulgarr trabaje con películas guardadas en FileBrowser Quantum. Se selecciona en Almacenamiento multimedia.',
+    'Opcional. Permite que Vulgarr trabaje con películas y series guardadas en FileBrowser Quantum. Se selecciona en Almacenamiento multimedia.',
   de_DE:
-    'Optional. Ermöglicht Vulgarr, Filme in FileBrowser Quantum zu bearbeiten. Auswahl unter Medienspeicher.',
+    'Optional. Ermöglicht Vulgarr, Filme und Serien in FileBrowser Quantum zu bearbeiten. Auswahl unter Medienspeicher.',
   pl_PL:
-    'Opcjonalne. Pozwala Vulgarr pracować na filmach przechowywanych w FileBrowser Quantum. Wybierane w Magazyn multimediów.',
+    'Opcjonalne. Pozwala Vulgarr pracować na filmach i serialach przechowywanych w FileBrowser Quantum. Wybierane w Magazyn multimediów.',
   fr_FR:
-    'Optionnel. Permet à Vulgarr de traiter les films conservés dans FileBrowser Quantum. À sélectionner dans Stockage des médias.',
+    'Optionnel. Permet à Vulgarr de traiter les films et séries conservés dans FileBrowser Quantum. À sélectionner dans Stockage des médias.',
 }
 
 export const nextexplorerDescription = {
   en_US:
-    'Optional. Lets Vulgarr work on movies kept in NextExplorer. Selected in Media Storage.',
+    'Optional. Lets Vulgarr work on movies and shows kept in NextExplorer. Selected in Media Storage.',
   es_ES:
-    'Opcional. Permite que Vulgarr trabaje con películas guardadas en NextExplorer. Se selecciona en Almacenamiento multimedia.',
+    'Opcional. Permite que Vulgarr trabaje con películas y series guardadas en NextExplorer. Se selecciona en Almacenamiento multimedia.',
   de_DE:
-    'Optional. Ermöglicht Vulgarr, Filme in NextExplorer zu bearbeiten. Auswahl unter Medienspeicher.',
+    'Optional. Ermöglicht Vulgarr, Filme und Serien in NextExplorer zu bearbeiten. Auswahl unter Medienspeicher.',
   pl_PL:
-    'Opcjonalne. Pozwala Vulgarr pracować na filmach przechowywanych w NextExplorer. Wybierane w Magazyn multimediów.',
+    'Opcjonalne. Pozwala Vulgarr pracować na filmach i serialach przechowywanych w NextExplorer. Wybierane w Magazyn multimediów.',
   fr_FR:
-    'Optionnel. Permet à Vulgarr de traiter les films conservés dans NextExplorer. À sélectionner dans Stockage des médias.',
+    'Optionnel. Permet à Vulgarr de traiter les films et séries conservés dans NextExplorer. À sélectionner dans Stockage des médias.',
 }
