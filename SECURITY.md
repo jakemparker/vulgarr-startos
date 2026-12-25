@@ -1,11 +1,19 @@
-# Security
+# Security Policy
 
-## Reporting a vulnerability in this package
+This policy covers the Vulgarr StartOS package: the code in this repository, any patches it
+carries, and how it configures and runs Vulgarr. A vulnerability in Vulgarr itself belongs
+with its upstream project; follow upstream's own security policy.
 
-Report problems with the StartOS packaging (how Vulgarr is configured, patched, stored, backed up or exposed on
-StartOS) privately through GitHub: **Security → Report a vulnerability** on
-https://github.com/jakemparker/vulgarr-startos. Please don't open a public issue for a security problem.
+## Reporting a vulnerability
 
-## Vulnerabilities in Vulgarr itself
+Report privately, never in a public issue, pull request or discussion:
 
-Report those to the Vulgarr project: https://github.com/dpresti/vulgarr/security.
+- Email: jakemparker@proton.me
+- GitHub: https://github.com/jakemparker/vulgarr-startos/security/advisories/new
+
+Include:
+
+- The package version exactly as StartOS shows it, such as `1.2.3:0`.
+- What an attacker gains, and what access they need to start.
+- Steps to reproduce, ideally from a fresh install.
+- Whether you want credit in the release notes, and the name to use.
