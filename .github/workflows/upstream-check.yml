@@ -230,7 +230,7 @@ jobs:
           Before merging, follow [UPDATING.md](../blob/$BRANCH/UPDATING.md): read the upstream notes for
           settings, setup-script, health-check or backup-folder changes, write real release notes, and
           sideload the \`.s9pk\`. After merging to \`main\`, Tag and Release publishes \`$VERSION:0\` to the
-          North Cape Registry. Nothing in this pull request merges or releases by itself.
+          registry in the \`RELEASE_REGISTRY\` variable. Nothing in this pull request merges or releases by itself.
 
           <details><summary>Patch check</summary>
 

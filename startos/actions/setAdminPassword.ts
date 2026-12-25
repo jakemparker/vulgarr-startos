@@ -21,7 +21,7 @@ export const setAdminPassword = sdk.Action.withoutInput(
       ),
       warning: alreadySet
         ? i18n(
-            'Replaces the current password. The old password stops working, and Vulgarr restarts, which interrupts a movie being processed.',
+            'Replaces the current password. The old password stops working, and Vulgarr restarts, which interrupts anything being processed.',
           )
         : null,
       allowedStatuses: 'any',

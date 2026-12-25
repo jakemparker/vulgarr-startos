@@ -49,7 +49,7 @@ export const wordList = sdk.Action.withInput(
       'See and replace the whole list of words and phrases Vulgarr mutes, instead of adding and removing them one at a time in its web interface.',
     ),
     warning: i18n(
-      'Anything not in the box is removed from the list. Movies already processed keep their Clean track as it is until you process them again.',
+      'Anything not in the box is removed from the list. Titles already processed keep their Clean track as it is until you process them again.',
     ),
     allowedStatuses: 'any',
     group: null,

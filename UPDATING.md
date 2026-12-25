@@ -39,8 +39,8 @@ Upstream Check does not trigger Build's `pull_request` run. The workflow starts 
 7. `npm ci && npm run check && make`.
 8. Sideload the new `.s9pk` and check: the service starts, the health check goes green, sign-in
    works, and a processed clip still mutes only the listed words.
-9. Merge to `main`. **Tag and Release** publishes the new version to the North Cape Registry. The
-   git tag is `v<upstream>_<revision>`, for example `v2.8.1_0`.
+9. Merge to `main`. **Tag and Release** publishes the new version to the registry in
+   the `RELEASE_REGISTRY` repository variable. The git tag is `v<upstream>_<revision>`, for example `v2.8.1_0`.
 
 ## A package-only change
 

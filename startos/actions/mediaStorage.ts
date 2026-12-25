@@ -9,7 +9,7 @@ const inputSpec = InputSpec.of({
   mediaSources: Value.multiselect({
     name: i18n('Media Storage'),
     description: i18n(
-      '- FileBrowser Quantum: mounted at /mnt/filebrowser\n- NextExplorer: mounted at /mnt/nextexplorer\nSelect the same storage Radarr uses.',
+      '- FileBrowser Quantum: mounted at /mnt/filebrowser\n- NextExplorer: mounted at /mnt/nextexplorer\nSelect the same storage Radarr and Sonarr use.',
     ),
     values: {
       filebrowser: i18n('FileBrowser Quantum'),
@@ -25,7 +25,7 @@ export const mediaStorage = sdk.Action.withInput(
   async () => ({
     name: i18n('Media Storage'),
     description: i18n(
-      'Choose which file managers hold the movies Vulgarr works on. Each one is mounted read-write at the same path Radarr uses, and changing the selection restarts Vulgarr. Shared volumes are not chosen here: give Vulgarr read/write access to one in StartOS and it is mounted at /mnt/volumes/<volume name>.',
+      'Choose which file managers hold the movies and shows Vulgarr works on. Each one is mounted read-write at the same path Radarr and Sonarr use, and changing the selection restarts Vulgarr. Shared volumes are not chosen here: give Vulgarr read/write access to one in StartOS and it is mounted at /mnt/volumes/<volume name>.',
     ),
     warning: null,
     allowedStatuses: 'any',

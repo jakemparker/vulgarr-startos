@@ -29,7 +29,9 @@ export const tasks = sdk.setupOnInit(async (effects) => {
   }
   if (!store?.connectedApps.length) {
     await sdk.action.createOwnTask(effects, connectApps, 'important', {
-      reason: i18n('Connect Radarr, where Vulgarr finds your movies'),
+      reason: i18n(
+        'Connect Radarr or Sonarr, where Vulgarr finds your movies and shows',
+      ),
     })
   }
 })
