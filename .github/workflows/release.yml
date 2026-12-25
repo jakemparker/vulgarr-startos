@@ -1,0 +1,612 @@
+name: Release
+
+# Builds every make target from the Makefile (x86 and arm today), opens a
+# GitHub Release, and publishes to RELEASE_REGISTRY.
+#
+# Start9's reusable release workflow assumes REGISTRY_PROXY is already
+# reachable. These jobs run on GitHub-hosted ubuntu-latest, so when that
+# variable is set — or either registry URL is a .onion — the publish job
+# installs Tor and waits until 127.0.0.1:9050 is bootstrapped before start-cli
+# talks to the registry. Arm packages are packed on the same x64 runners;
+# setup-build-env registers QEMU. A push to main does not run this file by
+# itself: tagAndRelease.yml calls it. Pushing a v*.* tag, or running the
+# workflow by hand, does.
+#
+# A private GitHub repository cannot publish from its release assets: the
+# registry stores a download URL, and those assets are not anonymous. Set
+# S3_S9PKS_BASE_URL, S3_ACCESS_KEY, and S3_SECRET_KEY, or make the repository
+# public. A public repository with no S3 publishes the GitHub Release URLs.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*.*'
+  workflow_call:
+    secrets:
+      DEV_KEY:
+        description: 'Developer signing key'
+        required: true
+      S3_ACCESS_KEY:
+        description: 'S3 access key for uploading packages'
+        required: false
+      S3_SECRET_KEY:
+        description: 'S3 secret key for uploading packages'
+        required: false
+      PACKAGES_TOKEN:
+        description: "Forgejo token that can write the repository owner's packages"
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: package-release-${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_REGISTRY: ${{ vars.RELEASE_REGISTRY }}
+  REFERENCE_REGISTRY: ${{ vars.REFERENCE_REGISTRY }}
+  S3_S9PKS_BASE_URL: ${{ vars.S3_S9PKS_BASE_URL }}
+  PACKAGE_READER_KEYS: ${{ vars.PACKAGE_READER_KEYS }}
+  REGISTRY_PROXY: ${{ vars.REGISTRY_PROXY || ((contains(vars.RELEASE_REGISTRY, '.onion') || contains(vars.REFERENCE_REGISTRY, '.onion')) && 'socks5h://127.0.0.1:9050') || '' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      start-cli-channel: ${{ steps.dependencies.outputs.start-cli-channel }}
+    steps:
+      - name: Check release configuration
+        env:
+          HAS_DEV_KEY: ${{ secrets.DEV_KEY != '' }}
+          HAS_S3_ACCESS_KEY: ${{ secrets.S3_ACCESS_KEY != '' }}
+          HAS_S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY != '' }}
+          HAS_PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN != '' }}
+          PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
+          ON_GITHUB: ${{ github.server_url == 'https://github.com' }}
+        run: |
+          set -euo pipefail
+          if [ "$HAS_DEV_KEY" != true ]; then
+            echo "::error::The DEV_KEY secret is required to sign a release."
+            exit 1
+          fi
+          if [ -z "${RELEASE_REGISTRY}" ]; then
+            if [ -n "${PACKAGE_READER_KEYS//[[:space:]]/}" ]; then
+              echo "::error::PACKAGE_READER_KEYS is set but RELEASE_REGISTRY is not, so nothing would publish."
+              exit 1
+            fi
+            echo "RELEASE_REGISTRY is unset. This run builds the package and creates a GitHub Release, and does not publish to a registry."
+            exit 0
+          fi
+          if [ "$PRIVATE_REPOSITORY" != true ]; then
+            if [ -n "${PACKAGE_READER_KEYS//[[:space:]]/}" ]; then
+              echo "::error::PACKAGE_READER_KEYS applies to private repositories only; a public repository's package is public."
+              exit 1
+            fi
+            exit 0
+          fi
+          if [ -n "$S3_S9PKS_BASE_URL" ]; then
+            if [ "$HAS_S3_ACCESS_KEY" != true ] || [ "$HAS_S3_SECRET_KEY" != true ]; then
+              echo "::error::S3_S9PKS_BASE_URL is set but S3_ACCESS_KEY or S3_SECRET_KEY is empty."
+              exit 1
+            fi
+            exit 0
+          fi
+          if [ "$ON_GITHUB" = true ]; then
+            echo "::error::This private repository publishes through S3, because a GitHub Release asset is not anonymously downloadable and the registry only stores a URL. Set S3_S9PKS_BASE_URL, S3_ACCESS_KEY, and S3_SECRET_KEY, or make the repository public to publish the GitHub Release URLs."
+            exit 1
+          fi
+          if [ "$HAS_PACKAGES_TOKEN" != true ]; then
+            echo "::error::A private repository on Forgejo without S3 publishes to the owner's packages: set a PACKAGES_TOKEN secret that can write them."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      # `make print-TARGETS` parses the Makefile, which includes
+      # node_modules/@start9labs/start-sdk/s9pk.mk and runs start-cli while parsing.
+      - name: Install package dependencies
+        id: dependencies
+        uses: Start9Labs/start-technologies/.github/actions/install-package-deps@master
+
+      - name: Install start-cli
+        uses: Start9Labs/start-technologies/.github/actions/install-start-cli@master
+        with:
+          channel: ${{ steps.dependencies.outputs.start-cli-channel }}
+
+      - name: Discover build matrix
+        id: matrix
+        run: |
+          set -euo pipefail
+          if TARGETS=$(make -s print-TARGETS) && [ -n "$TARGETS" ]; then
+            read -r -a targets <<< "$TARGETS"
+            MATRIX=$(printf '%s\n' "${targets[@]}" | jq -Rc 'select(length>0)' | jq -sc '.')
+            echo "Discovered build matrix: $MATRIX"
+          else
+            echo "::warning::\`make print-TARGETS\` failed (see above); falling back to one runner that builds every target."
+            MATRIX='[""]'
+          fi
+          echo "matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: discover
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJson(needs.discover.outputs.matrix) }}
+    steps:
+      - name: Setup build environment
+        uses: Start9Labs/start-technologies/.github/actions/setup-build-env@master
+        with:
+          start-cli-channel: ${{ needs.discover.outputs.start-cli-channel }}
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Set up developer signing key
+        uses: Start9Labs/start-technologies/.github/actions/configure-developer-key@master
+        with:
+          key: ${{ secrets.DEV_KEY }}
+
+      # s9pk pack reads .startos/build.key.pem. Reusing the developer key keeps
+      # the signing identity the registry already trusts. The older build-key
+      # filename is what current start-cli renames on load.
+      - name: Provision workspace build key
+        run: |
+          set -euo pipefail
+          mkdir -p .startos
+          cp ~/.startos/id.key.pem .startos/build.key.pem
+
+      - name: Install package dependencies
+        uses: Start9Labs/start-technologies/.github/actions/install-package-deps@master
+
+      - name: Build (make ${{ matrix.target || '(default)' }})
+        uses: Start9Labs/start-technologies/.github/actions/build-s9pk@master
+        with:
+          target: ${{ matrix.target }}
+
+      - name: Upload each s9pk as its own artifact
+        uses: Start9Labs/start-technologies/.github/actions/upload-each@master
+        with:
+          pattern: '*.s9pk'
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup publish environment
+        uses: Start9Labs/start-technologies/.github/actions/setup-publish-env@master
+
+      - name: Set up developer signing key
+        uses: Start9Labs/start-technologies/.github/actions/configure-developer-key@master
+        with:
+          key: ${{ secrets.DEV_KEY }}
+
+      - name: Collect s9pks from the build
+        uses: actions/download-artifact@v8
+        with:
+          pattern: '*.s9pk'
+          merge-multiple: true
+          path: .
+
+      - name: Verify s9pks
+        run: |
+          set -euo pipefail
+          shopt -s nullglob globstar
+          files=(./*.s9pk)
+          if [ ${#files[@]} -eq 0 ]; then
+            nested=(./**/*.s9pk)
+            if [ ${#nested[@]} -eq 0 ]; then
+              echo "::error::No s9pks collected from the build artifacts"
+              exit 1
+            fi
+            for s9pk in "${nested[@]}"; do
+              mv "$s9pk" .
+            done
+            files=(./*.s9pk)
+          fi
+          echo "Collected ${#files[@]} s9pk(s):"
+          ls -lh "${files[@]}"
+          echo ""
+          echo "SHA256SUMs:"
+          sha256sum "${files[@]}"
+
+      - name: Extract version
+        id: version
+        uses: Start9Labs/start-technologies/.github/actions/extract-version@master
+
+      - name: Resolve release tag
+        id: release_tag
+        run: |
+          set -euo pipefail
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG="${{ steps.version.outputs.tag }}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Releasing ${TAG}"
+
+      - name: Filter s9pk files for GitHub release
+        id: filter_s9pk
+        env:
+          PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
+          ON_GITHUB: ${{ github.server_url == 'https://github.com' }}
+          HAS_PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          VERSION="${VERSION#\#}"
+          echo "packages_base=${{ github.server_url }}/api/packages/${{ github.repository_owner }}/generic/${{ steps.version.outputs.package_id }}/${VERSION//:/_}" >> "$GITHUB_OUTPUT"
+          GH_MAX_SIZE=$((2 * 1024 * 1024 * 1024))
+          OVERSIZE_FOUND=false
+          RELEASE_FILES=""
+          : > .package_files
+          : > .gh_release_files
+          for s9pk in *.s9pk; do
+            SIZE=$(stat --format=%s "$s9pk")
+            if [ "$SIZE" -lt "$GH_MAX_SIZE" ]; then
+              RELEASE_FILES="${RELEASE_FILES}./${s9pk}"$'\n'
+              echo "$s9pk" >> .gh_release_files
+              continue
+            fi
+            SIZE_HUMAN=$(numfmt --to=iec-i --suffix=B "$SIZE")
+            if [ -n "$S3_S9PKS_BASE_URL" ]; then
+              echo "::warning::${s9pk} (${SIZE_HUMAN}) exceeds the 2 GiB release-asset limit and will not be attached to the release (S3 will be used as its sole download URL)"
+            elif [ "$ON_GITHUB" != true ] && [ "$HAS_PACKAGES_TOKEN" = true ]; then
+              echo "::notice::${s9pk} (${SIZE_HUMAN}) exceeds the 2 GiB release-asset limit and will be hosted in the owner's Forgejo packages"
+              [ "$PRIVATE_REPOSITORY" = true ] || echo "$s9pk" >> .package_files
+            elif [ "$ON_GITHUB" = true ]; then
+              echo "::error::${s9pk} (${SIZE_HUMAN}) exceeds GitHub's 2 GiB release-asset limit and no S3 hosting is configured. Either shrink the .s9pk or set S3_S9PKS_BASE_URL to host large packages via S3."
+              OVERSIZE_FOUND=true
+            else
+              echo "::error::${s9pk} (${SIZE_HUMAN}) exceeds the 2 GiB release-asset limit and neither S3_S9PKS_BASE_URL nor a PACKAGES_TOKEN secret is configured to host it."
+              OVERSIZE_FOUND=true
+            fi
+          done
+          if [ "$OVERSIZE_FOUND" = true ]; then
+            exit 1
+          fi
+          {
+            echo "release_files<<RELEASE_FILES_EOF"
+            printf '%s' "$RELEASE_FILES"
+            echo "RELEASE_FILES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload large s9pks to Forgejo packages
+        if: ${{ !github.event.repository.private && github.server_url != 'https://github.com' }}
+        env:
+          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+        run: |
+          set -euo pipefail
+          BASE="${{ steps.filter_s9pk.outputs.packages_base }}"
+          while read -r s9pk; do
+            [ -n "$s9pk" ] || continue
+            echo "Uploading ${s9pk} to Forgejo packages..."
+            curl -sS -o /dev/null -X DELETE -H "Authorization: token ${PACKAGES_TOKEN}" "${BASE}/${s9pk}" || true
+            curl -fsS --upload-file "$s9pk" -H "Authorization: token ${PACKAGES_TOKEN}" "${BASE}/${s9pk}"
+          done < .package_files
+
+      - name: Generate changelog
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(./*.s9pk)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::No s9pks to describe"
+            exit 1
+          fi
+          RELEASE_NOTES=$(start-cli s9pk inspect "${files[0]}" manifest | jq -r '.releaseNotes | if type == "object" then (.en_US // first(.[]) // "") else . end')
+          S3_BASE="${S3_S9PKS_BASE_URL%/}"
+          PKG_ID="${{ steps.version.outputs.package_id }}"
+          PKG_VER="${{ steps.version.outputs.version }}"
+          PKG_VER="${PKG_VER#\#}"
+          DOWNLOADS=()
+          for s9pk in *.s9pk; do
+            grep -qxF "$s9pk" .gh_release_files 2>/dev/null && continue
+            if grep -qxF "$s9pk" .package_files 2>/dev/null; then
+              DOWNLOADS+=("- [${s9pk}](${{ steps.filter_s9pk.outputs.packages_base }}/${s9pk})")
+            elif [ -n "$S3_BASE" ]; then
+              DOWNLOADS+=("- [${s9pk}](${S3_BASE}/${PKG_ID}/${PKG_VER}/${s9pk})")
+            fi
+          done
+          {
+            echo "## What's Changed"
+            echo ""
+            echo "${RELEASE_NOTES}"
+            echo ""
+            if [ ${#DOWNLOADS[@]} -gt 0 ]; then
+              echo "## Downloads"
+              echo ""
+              printf '%s\n' "${DOWNLOADS[@]}"
+              echo ""
+            fi
+            echo "## SHA256 Hashes"
+            echo '```'
+            sha256sum "${files[@]#./}"
+            echo '```'
+          } > change-log.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.release_tag.outputs.tag }}
+          name: ${{ steps.version.outputs.version }}
+          body_path: change-log.txt
+          files: ${{ steps.filter_s9pk.outputs.release_files }}
+
+      - name: Registry publish skipped
+        if: env.RELEASE_REGISTRY == ''
+        run: echo "::warning::RELEASE_REGISTRY is unset, so this run did not publish to a registry."
+
+      - name: Start Tor SOCKS proxy
+        if: env.RELEASE_REGISTRY != '' && env.REGISTRY_PROXY != ''
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq tor
+          sudo service tor stop || true
+          sudo systemctl disable --now tor || true
+          for _ in $(seq 1 20); do
+            if ! timeout 1 bash -c 'echo >/dev/tcp/127.0.0.1/9050' 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          install -d -m 700 "$RUNNER_TEMP/tor"
+          printf '%s\n' \
+            'SocksPort 127.0.0.1:9050' \
+            "DataDirectory $RUNNER_TEMP/tor" \
+            "Log notice file $RUNNER_TEMP/tor.log" \
+            'ClientOnly 1' \
+            'RunAsDaemon 1' \
+            > "$RUNNER_TEMP/torrc"
+          if ! tor -f "$RUNNER_TEMP/torrc"; then
+            echo "::error::tor failed to start"
+            cat "$RUNNER_TEMP/tor.log" || true
+            exit 1
+          fi
+          for _ in $(seq 1 90); do
+            if grep -q "Bootstrapped 100% (done)" "$RUNNER_TEMP/tor.log" 2>/dev/null \
+              && timeout 2 bash -c 'echo >/dev/tcp/127.0.0.1/9050' 2>/dev/null; then
+              echo "Tor SOCKS proxy is ready on 127.0.0.1:9050"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Timed out waiting for Tor to accept connections on 127.0.0.1:9050"
+          cat "$RUNNER_TEMP/tor.log" || true
+          exit 1
+
+      - name: Configure registry proxy
+        if: env.RELEASE_REGISTRY != ''
+        uses: Start9Labs/start-technologies/.github/actions/configure-registry-proxy@master
+        with:
+          proxy: ${{ env.REGISTRY_PROXY }}
+
+      - name: Configure S3
+        if: env.RELEASE_REGISTRY != '' && env.S3_S9PKS_BASE_URL != ''
+        env:
+          S3_ACCESS_KEY: ${{ secrets.S3_ACCESS_KEY }}
+          S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq s3cmd > /dev/null
+          HOST="${S3_S9PKS_BASE_URL#https://}"
+          ENDPOINT="${HOST#*.}"
+          umask 077
+          printf '%s\n' \
+            '[default]' \
+            "access_key = ${S3_ACCESS_KEY}" \
+            "secret_key = ${S3_SECRET_KEY}" \
+            "host_base = ${ENDPOINT}" \
+            "host_bucket = %(bucket)s.${ENDPOINT}" \
+            'use_https = True' \
+            > ~/.s3cfg
+
+      - name: Resolve private publication arguments
+        if: env.RELEASE_REGISTRY != ''
+        env:
+          PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
+        run: |
+          set -euo pipefail
+          : > .private_args
+          [ "$PRIVATE_REPOSITORY" = true ] || exit 0
+          mapfile -t KEYS < <(printf '%s\n' "$PACKAGE_READER_KEYS" | grep -v -e '^-----' | tr -s ' \t\r' '\n' | sed '/^$/d' || true)
+          echo --private >> .private_args
+          for key in "${KEYS[@]}"; do
+            printf -- '--reader\n%s\n' "$key" >> .private_args
+          done
+          echo "Publishing ${{ steps.version.outputs.package_id }} encrypted, readable by ${#KEYS[@]} reader key(s)"
+
+      - name: Remove existing version from registry
+        if: env.RELEASE_REGISTRY != ''
+        run: |
+          set -euo pipefail
+          REGISTRY="$RELEASE_REGISTRY"
+          PACKAGE_ID="${{ steps.version.outputs.package_id }}"
+          VERSION="${{ steps.version.outputs.version }}"
+          OUTPUT=""
+          ok=false
+          for attempt in 1 2 3; do
+            if OUTPUT=$(start-cli --registry="${REGISTRY}" registry package get "${PACKAGE_ID}" --target-version="${VERSION}"); then
+              ok=true
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              break
+            fi
+            echo "::warning::Could not query the registry (attempt ${attempt}/3); retrying in $((attempt * 30))s"
+            sleep $((attempt * 30))
+          done
+          if [ "$ok" != true ]; then
+            echo "::warning::Could not query registry"
+            exit 0
+          fi
+          if [ -z "$OUTPUT" ]; then
+            echo "Version ${VERSION} not found on registry. Proceeding."
+            exit 0
+          fi
+          echo "Version ${VERSION} already exists on ${REGISTRY}. Removing..."
+          for attempt in 1 2 3; do
+            if start-cli --registry="${REGISTRY}" registry package remove "${PACKAGE_ID}" "${VERSION}"; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Failed to remove ${PACKAGE_ID}@${VERSION} from the registry"
+              exit 1
+            fi
+            echo "::warning::registry package remove failed (attempt ${attempt}/3); retrying in $((attempt * 30))s"
+            sleep $((attempt * 30))
+          done
+
+      - name: Publish to registry via S3
+        if: env.RELEASE_REGISTRY != '' && env.S3_S9PKS_BASE_URL != ''
+        run: |
+          set -euo pipefail
+          REGISTRY="$RELEASE_REGISTRY"
+          mapfile -t PRIVATE_ARGS < .private_args
+          for s9pk in *.s9pk; do
+            echo "Publishing ${s9pk} via S3..."
+            ok=false
+            for attempt in 1 2 3; do
+              if start-cli --registry "$REGISTRY" --s9pk-s3base "$S3_S9PKS_BASE_URL" s9pk publish "$s9pk" "${PRIVATE_ARGS[@]}"; then
+                ok=true
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                break
+              fi
+              echo "::warning::Registry publish failed for ${s9pk} (attempt ${attempt}/3); retrying in $((attempt * 30))s"
+              sleep $((attempt * 30))
+            done
+            if [ "$ok" != true ]; then
+              echo "::error::Failed to publish ${s9pk}"
+              exit 1
+            fi
+          done
+
+      - name: Publish to registry via Forgejo packages
+        if: ${{ env.RELEASE_REGISTRY != '' && env.S3_S9PKS_BASE_URL == '' && github.event.repository.private && github.server_url != 'https://github.com' }}
+        env:
+          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+        run: |
+          set -euo pipefail
+          REGISTRY="$RELEASE_REGISTRY"
+          BASE="${{ steps.filter_s9pk.outputs.packages_base }}"
+          mapfile -t PRIVATE_ARGS < .private_args
+          for s9pk in *.s9pk; do
+            echo "Publishing ${s9pk} encrypted via Forgejo packages..."
+            curl -sS -o /dev/null -X DELETE -H "Authorization: token ${PACKAGES_TOKEN}" "${BASE}/${s9pk}" || true
+            start-cli s9pk encrypt "$s9pk" - \
+              | curl -fsS --upload-file - -H "Authorization: token ${PACKAGES_TOKEN}" "${BASE}/${s9pk}"
+            ok=false
+            for attempt in 1 2 3; do
+              if start-cli --registry "$REGISTRY" registry package add "$s9pk" --url "${BASE}/${s9pk}" "${PRIVATE_ARGS[@]}"; then
+                ok=true
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                break
+              fi
+              echo "::warning::registry package add failed for ${s9pk} (attempt ${attempt}/3); retrying in $((attempt * 30))s"
+              sleep $((attempt * 30))
+            done
+            if [ "$ok" != true ]; then
+              echo "::error::Failed to publish ${s9pk}"
+              exit 1
+            fi
+          done
+
+      - name: Add GitHub release mirrors
+        if: ${{ env.RELEASE_REGISTRY != '' && env.S3_S9PKS_BASE_URL != '' && !github.event.repository.private }}
+        run: |
+          set -euo pipefail
+          REGISTRY="$RELEASE_REGISTRY"
+          TAG="${{ steps.release_tag.outputs.tag }}"
+          GH_URL="${{ github.server_url }}/${{ github.repository }}/releases/download/${TAG}"
+          for s9pk in *.s9pk; do
+            if [ ! -f .gh_release_files ] || ! grep -qxF "$s9pk" .gh_release_files; then
+              continue
+            fi
+            echo "Adding GitHub mirror for ${s9pk}..."
+            ok=false
+            for attempt in 1 2 3; do
+              if start-cli --registry "$REGISTRY" registry package add-mirror "$s9pk" "${GH_URL}/${s9pk}"; then
+                ok=true
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                break
+              fi
+              echo "::warning::add-mirror failed for ${s9pk} (attempt ${attempt}/3); retrying in $((attempt * 30))s"
+              sleep $((attempt * 30))
+            done
+            if [ "$ok" != true ]; then
+              echo "::error::add-mirror failed for ${s9pk} after 3 attempts"
+              exit 1
+            fi
+          done
+
+      - name: Publish to registry via GitHub
+        if: ${{ env.RELEASE_REGISTRY != '' && env.S3_S9PKS_BASE_URL == '' && !github.event.repository.private }}
+        run: |
+          set -euo pipefail
+          REGISTRY="$RELEASE_REGISTRY"
+          TAG="${{ steps.release_tag.outputs.tag }}"
+          GH_URL="${{ github.server_url }}/${{ github.repository }}/releases/download/${TAG}"
+          for s9pk in *.s9pk; do
+            URL="${GH_URL}/${s9pk}"
+            if [ -f .package_files ] && grep -qxF "$s9pk" .package_files; then
+              URL="${{ steps.filter_s9pk.outputs.packages_base }}/${s9pk}"
+            fi
+            echo "Publishing ${s9pk} from ${URL}..."
+            ok=false
+            for attempt in 1 2 3; do
+              if start-cli --registry "$REGISTRY" registry package add "$s9pk" --url "$URL"; then
+                ok=true
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                break
+              fi
+              echo "::warning::registry package add failed for ${s9pk} (attempt ${attempt}/3); retrying in $((attempt * 30))s"
+              sleep $((attempt * 30))
+            done
+            if [ "$ok" != true ]; then
+              echo "::error::Failed to publish ${s9pk}"
+              exit 1
+            fi
+          done

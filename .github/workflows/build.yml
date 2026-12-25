@@ -1,0 +1,56 @@
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+    paths-ignore: ['*.md']
+  pull_request:
+    branches: ['main']
+    paths-ignore: ['*.md']
+
+permissions: {}
+
+concurrency:
+  group: package-build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    permissions:
+      contents: read
+    # Start9's shared package build: each .s9pk is uploaded as a run artifact.
+    uses: Start9Labs/start-technologies/.github/workflows/build.yml@master
+    with:
+      FREE_DISK_SPACE: true
+    secrets:
+      # Optional. Set it to sign every build with the same key; without it,
+      # each build gets a throwaway key.
+      DEV_KEY: ${{ secrets.DEV_KEY }}
+
+  image:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build the image
+        run: docker build -t vulgarr-startos .
+      - name: Run Vulgarr's own tests with the patches applied
+        run: |
+          version=$(sed -n 's/^FROM .*vulgarr:\([0-9.]*\)@.*/\1/p' Dockerfile)
+          git clone -q --depth 1 --branch "v$version" https://github.com/dpresti/vulgarr "$RUNNER_TEMP/vulgarr"
+          cp tests/test_*.py "$RUNNER_TEMP/vulgarr/tests/"
+          docker run --rm --entrypoint sh \
+            -v "$RUNNER_TEMP/vulgarr/tests:/app/tests:ro" \
+            -v "$RUNNER_TEMP/vulgarr/requirements-dev.txt:/app/requirements-dev.txt:ro" \
+            -v "$RUNNER_TEMP/vulgarr/requirements.txt:/app/requirements.txt:ro" \
+            vulgarr-startos -c 'pip install -q -r requirements-dev.txt && unset SPF_CLEAN_TRACK_LANGUAGE_FORCED SPF_CLEAN_TRACK_LANGUAGE && python -m pytest tests -q -p no:cacheprovider'
+      - name: Run the container and process a sample clip
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq ffmpeg espeak-ng
+          tests/smoke.sh vulgarr-startos

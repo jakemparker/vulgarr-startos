@@ -1,0 +1,17 @@
+{
+  "name": "vulgarr-startos",
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@start9labs/start-sdk": "5.0.1",
+    "bazarr-startos": "github:Start9Labs/bazarr-startos#next",
+    "filebrowser-quantum-startos": "github:Start9Labs/filebrowser-quantum-startos#next",
+    "nextexplorer-startos": "github:Start9Labs/nextexplorer-startos#next",
+    "radarr-startos": "github:Start9Labs/radarr-startos#next",
+    "sonarr-startos": "github:Start9Labs/sonarr-startos#next"
+  },
+  "overrides": {
+    "@start9labs/start-sdk": "$@start9labs/start-sdk"
+  }
+}

@@ -1,0 +1,50 @@
+Let the configured Clean track language win over the source track's.
+
+Upstream (app/mux/remux.py, build_clean_track) replaces the configured
+"Clean track language tag" with the source track's language whenever the source
+has one, so the original and Clean tracks of an English movie are both "eng" and
+no player can tell them apart by language. With
+SPF_CLEAN_TRACK_LANGUAGE_FORCED=true the configured tag is always used. The
+default (false) keeps upstream's behaviour.
+
+Retire this patch when upstream offers an equivalent setting.
+
+diff --git a/app/config.py b/app/config.py
+index 9ff902e..07716b9 100644
+--- a/app/config.py
++++ b/app/config.py
+@@ -31,6 +31,9 @@ class Settings(BaseSettings):
+     ffprobe_bin: str = "ffprobe"
+     clean_track_title: str = "Clean"
+     clean_track_language: str = "eng"
++    # Tag the Clean track with clean_track_language even when the source track has
++    # its own language, so a player can pick the Clean track by language.
++    clean_track_language_forced: bool = False
+ 
+     @property
+     def db_path(self) -> Path:
+diff --git a/app/mux/remux.py b/app/mux/remux.py
+index f29e974..57f8be5 100644
+--- a/app/mux/remux.py
++++ b/app/mux/remux.py
+@@ -24,6 +24,7 @@ from pathlib import Path
+ from typing import Awaitable, Callable
+ 
+ from app.audio.mute import MuteInterval, build_volume_filter
++from app.config import settings as app_settings
+ from app.domain import Severity
+ from app.mux.tempfiles import remove_orphaned_temp_files
+ from app.subtitles.matcher import CueMatch
+@@ -243,7 +244,11 @@ async def build_clean_track(
+     # its own -- track order (fixed: child, teen) is what distinguishes
+     # multiple clean tracks from each other when title tags don't stick.
+     source_language = plan.source_stream.get("tags", {}).get("language")
+-    if source_language and source_language.lower() not in ("und", ""):
++    if (
++        not app_settings.clean_track_language_forced
++        and source_language
++        and source_language.lower() not in ("und", "")
++    ):
+         clean_track_language = source_language
+ 
+     if len(intervals_by_level) != len(plan.new_track_output_indices):
