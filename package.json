@@ -1,5 +1,8 @@
 {
   "name": "vulgarr-startos",
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
   "dependencies": {
     "@start9labs/start-sdk": "5.0.1",
     "bazarr-startos": "github:Start9Labs/bazarr-startos#next",

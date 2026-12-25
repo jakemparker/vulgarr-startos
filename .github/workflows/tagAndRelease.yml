@@ -1,0 +1,192 @@
+name: Tag and Release
+
+# Push to main: if this version is not already on REFERENCE_REGISTRY, move the
+# release tag to this commit and call release.yml. Start9's reusable
+# tagAndRelease workflow reads REGISTRY_PROXY but expects that SOCKS proxy to
+# already be running. GitHub-hosted ubuntu-latest has no Tor, so the registry
+# query below starts it when the proxy variable is set or either registry URL
+# is a .onion address.
+#
+# A tag push made with GITHUB_TOKEN does not start release.yml. This workflow
+# calls it directly. A tag pushed by hand still starts release.yml on its own
+# and skips the reference-registry check.
+
+on:
+  push:
+    branches: ['main']
+    paths-ignore: ['*.md']
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REFERENCE_REGISTRY: ${{ vars.REFERENCE_REGISTRY }}
+  RELEASE_REGISTRY: ${{ vars.RELEASE_REGISTRY }}
+  # socks5h resolves .onion names through Tor. An onion URL with no proxy
+  # variable still uses the Tor daemon this workflow starts on 9050.
+  REGISTRY_PROXY: ${{ vars.REGISTRY_PROXY || ((contains(vars.RELEASE_REGISTRY, '.onion') || contains(vars.REFERENCE_REGISTRY, '.onion')) && 'socks5h://127.0.0.1:9050') || '' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - name: Require registry variables
+        run: |
+          set -euo pipefail
+          if [ -z "$REFERENCE_REGISTRY" ] || [ -z "$RELEASE_REGISTRY" ]; then
+            echo "::error::Set the REFERENCE_REGISTRY and RELEASE_REGISTRY variables to the StartOS registry URLs."
+            exit 1
+          fi
+
+      - name: Require the developer signing key
+        env:
+          HAS_DEV_KEY: ${{ secrets.DEV_KEY != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$HAS_DEV_KEY" != true ]; then
+            echo "::error::The DEV_KEY secret is required to sign a release."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install start-cli
+        uses: Start9Labs/start-technologies/.github/actions/install-start-cli@master
+
+      - name: Start Tor SOCKS proxy
+        if: env.REGISTRY_PROXY != ''
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq tor
+          # The package starts a system tor that binds 9050. Stop it and run
+          # one client whose log we can wait on.
+          sudo service tor stop || true
+          sudo systemctl disable --now tor || true
+          for _ in $(seq 1 20); do
+            if ! timeout 1 bash -c 'echo >/dev/tcp/127.0.0.1/9050' 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          install -d -m 700 "$RUNNER_TEMP/tor"
+          printf '%s\n' \
+            'SocksPort 127.0.0.1:9050' \
+            "DataDirectory $RUNNER_TEMP/tor" \
+            "Log notice file $RUNNER_TEMP/tor.log" \
+            'ClientOnly 1' \
+            'RunAsDaemon 1' \
+            > "$RUNNER_TEMP/torrc"
+          if ! tor -f "$RUNNER_TEMP/torrc"; then
+            echo "::error::tor failed to start"
+            cat "$RUNNER_TEMP/tor.log" || true
+            exit 1
+          fi
+          for _ in $(seq 1 90); do
+            if grep -q "Bootstrapped 100% (done)" "$RUNNER_TEMP/tor.log" 2>/dev/null \
+              && timeout 2 bash -c 'echo >/dev/tcp/127.0.0.1/9050' 2>/dev/null; then
+              echo "Tor SOCKS proxy is ready on 127.0.0.1:9050"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Timed out waiting for Tor to accept connections on 127.0.0.1:9050"
+          cat "$RUNNER_TEMP/tor.log" || true
+          exit 1
+
+      - name: Configure registry proxy
+        uses: Start9Labs/start-technologies/.github/actions/configure-registry-proxy@master
+        with:
+          proxy: ${{ env.REGISTRY_PROXY }}
+
+      - name: Set up developer signing key
+        uses: Start9Labs/start-technologies/.github/actions/configure-developer-key@master
+        with:
+          key: ${{ secrets.DEV_KEY }}
+
+      - name: Extract package ID and version
+        id: extract
+        uses: Start9Labs/start-technologies/.github/actions/extract-version@master
+
+      # DEV_KEY must have read access on REFERENCE_REGISTRY.
+      - name: Check reference registry
+        id: check
+        run: |
+          set -euo pipefail
+          PACKAGE_ID="${{ steps.extract.outputs.package_id }}"
+          VERSION="${{ steps.extract.outputs.version }}"
+
+          # hello-world is the canonical package scaffold, not a released package.
+          if [ "$PACKAGE_ID" = "hello-world" ]; then
+            echo "Package id is hello-world (template scaffold); skipping release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "Checking if ${PACKAGE_ID}@${VERSION} exists on ${REFERENCE_REGISTRY}..."
+          OUTPUT=""
+          ok=false
+          for attempt in 1 2 3; do
+            if OUTPUT=$(start-cli --registry="${REFERENCE_REGISTRY}" registry package get "${PACKAGE_ID}" --target-version="${VERSION}"); then
+              ok=true
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              break
+            fi
+            echo "::warning::Failed to query the reference registry (attempt ${attempt}/3); retrying in $((attempt * 30))s"
+            sleep $((attempt * 30))
+          done
+          if [ "$ok" != true ]; then
+            echo "::error::Failed to query the reference registry"
+            exit 1
+          fi
+
+          if [ -n "$OUTPUT" ]; then
+            echo "Version ${VERSION} of ${PACKAGE_ID} already exists on ${REFERENCE_REGISTRY}. Skipping release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Version ${VERSION} not found on the reference registry. Proceeding."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Force-push release tag
+        if: steps.check.outputs.skip == 'false'
+        # Move the tag onto this commit and leave any existing GitHub Release
+        # in place. release.yml replaces same-named assets when the build
+        # succeeds. Deleting the release first would break registry download
+        # URLs if the build then failed.
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.extract.outputs.tag }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo "Force-pushing tag ${TAG} at $(git rev-parse HEAD)..."
+          git tag -f "${TAG}"
+          git push origin -f "refs/tags/${TAG}"
+
+  release:
+    needs: tag
+    if: ${{ success() && needs.tag.outputs.skip == 'false' }}
+    permissions:
+      contents: write
+      actions: write
+    uses: ./.github/workflows/release.yml
+    secrets:
+      DEV_KEY: ${{ secrets.DEV_KEY }}
+      S3_ACCESS_KEY: ${{ secrets.S3_ACCESS_KEY }}
+      S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}
+      PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
