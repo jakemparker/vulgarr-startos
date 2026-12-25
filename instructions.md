@@ -22,7 +22,7 @@ For the audio filter, each movie or episode needs:
 - Free space for one more copy of the file on the drive that holds it, while it is being processed.
 - Free space for another copy on the drive StartOS keeps Vulgarr on, where the original is moved before the new file takes its place.
 
-The video filter needs no subtitles and never changes the original file. Its **Vulgarr Edit** is a second, full-size copy that stays next to the original.
+The video filter needs no subtitles and never changes the original file. Its **Vulgarr Edit** is a second, full-size copy that stays next to the original. While it is being made, it also needs about as much temporary space on the drive StartOS keeps Vulgarr on.
 
 ## Getting set up
 
@@ -66,7 +66,7 @@ The setting applies only to titles added after you save it, so choose before the
 
 ### Blurring scenes
 
-**Process Video** scans a title, lists the scenes it found on that title's page, and blurs them all in a new **Vulgarr Edit** without asking first. The scan prefers to flag too much rather than miss something, so some scenes may be blurred that need not be. Select **Reject** on those, adjust the start and end of others if needed, then apply again to rebuild the copy.
+**Process Video** scans a title, lists the scenes it found on that title's page, and blurs them all in a new **Vulgarr Edit** without asking first. The scan prefers to flag too much rather than miss something, so some scenes may be blurred that need not be. Select **Reject** on those, adjust the start and end of others if needed, then apply again to rebuild the copy. If you reject every scene, delete the copy instead.
 
 To review scenes before anything is blurred, untick **Auto-approve and auto-process** under **Settings → Video Processing**. You then select **Approve** or **Reject** on each scene and apply the approved ones yourself.
 
