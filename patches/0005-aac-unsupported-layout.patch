@@ -1,0 +1,106 @@
+Remap Clean-track audio when the native AAC encoder cannot use the source layout.
+
+Upstream (app/mux/remux.py, build_clean_track) encodes the Clean track with
+ffmpeg's aac encoder and keeps the source channel layout. Layouts such as
+FL+FR+FC+LFE+SL+SR+TFL+TFR, and other height layouts like 5.1.2, make the
+encoder fail with "ffmpeg remux failed". Standard 7.1 encodes cleanly. The
+original audio is still stream-copied. When the source layout is not one the
+AAC encoder accepts, convert only the Clean track to a supported layout with
+the same channel count (8 channels to 7.1).
+
+Retire this patch when upstream remaps AAC-unsupported layouts itself.
+
+diff --git a/app/mux/remux.py b/app/mux/remux.py
+index e8f8e50..18abdb0 100644
+--- a/app/mux/remux.py
++++ b/app/mux/remux.py
+@@ -215,6 +215,72 @@ def plan_audio_streams(
+     return AudioStreamPlan(source_index, source_stream, existing_clean_indices, new_track_output_indices)
+ 
+ 
++# Layouts ffmpeg's native AAC encoder accepts. Height layouts such as 5.1.2
++# and the unnamed 8-channel Atmos bed FL+FR+FC+LFE+SL+SR+TFL+TFR are rejected.
++_AAC_OK_LAYOUTS = frozenset(
++    {
++        "mono",
++        "stereo",
++        "2.1",
++        "3.0",
++        "3.0(back)",
++        "4.0",
++        "quad",
++        "quad(side)",
++        "3.1",
++        "5.0",
++        "5.0(side)",
++        "4.1",
++        "5.1",
++        "5.1(side)",
++        "6.0",
++        "6.0(front)",
++        "hexagonal",
++        "6.1",
++        "6.1(back)",
++        "6.1(front)",
++        "7.0",
++        "7.0(front)",
++        "7.1",
++        "7.1(wide)",
++        "7.1(wide-side)",
++        "octagonal",
++        "hexadecagonal",
++    }
++)
++_AAC_LAYOUT_FOR_CHANNELS = {
++    1: "mono",
++    2: "stereo",
++    3: "3.0",
++    4: "4.0",
++    5: "5.0",
++    6: "5.1",
++    7: "6.1",
++    8: "7.1",
++}
++
++
++def _clean_track_aac_layout(stream: dict) -> str | None:
++    """Return an aformat layout when the source layout cannot be AAC-encoded.
++
++    The original audio is stream-copied, so only the Clean track is remapped.
++    A supported layout is left alone. Anything else is converted to a
++    supported layout with the same channel count, or to 7.1 above 8 channels.
++    """
++    layout = (stream.get("channel_layout") or "").strip()
++    if layout in _AAC_OK_LAYOUTS:
++        return None
++    try:
++        channels = int(stream.get("channels"))
++    except (TypeError, ValueError):
++        return None
++    if channels <= 0:
++        return None
++    if channels > 8:
++        return "7.1"
++    return _AAC_LAYOUT_FOR_CHANNELS.get(channels, "stereo")
++
++
+ async def build_clean_track(
+     *,
+     video_path: Path,
+@@ -261,11 +327,15 @@ async def build_clean_track(
+     for stale_index in plan.existing_clean_indices:
+         map_args += ["-map", f"-0:a:{stale_index}"]  # drop prior clean track(s) before re-adding fresh ones
+ 
++    aac_layout = _clean_track_aac_layout(plan.source_stream)
+     for (severity, intervals), out_index in zip(intervals_by_level, plan.new_track_output_indices):
+         label = f"clean_{severity.value}"
++        mute_label = f"{label}_muted" if aac_layout else label
+         filter_parts.append(
+-            build_volume_filter(intervals, input_label=f"0:a:{plan.source_index}", output_label=label)
++            build_volume_filter(intervals, input_label=f"0:a:{plan.source_index}", output_label=mute_label)
+         )
++        if aac_layout:
++            filter_parts.append(f"[{mute_label}]aformat=channel_layouts={aac_layout}[{label}]")
+         map_args += ["-map", f"[{label}]"]
+         track_title = f"{clean_track_title} ({severity.value.capitalize()})" if multi_track else clean_track_title
+         codec_args += [

@@ -1,0 +1,87 @@
+Keep MP4 chapter tracks from failing output verification.
+
+Upstream (app/mux/remux.py) copies every stream with -map 0 and also maps
+chapters with -map_chapters 0. For MP4, ffmpeg's muxer writes chapters as a
+QuickTime chapter track (codec_type=data). -map 0 already copies an existing
+chapter track, and -map_chapters adds another, so verify_output sees extra
+streams. Some MP4s expose chapters only as container metadata, so the output
+still gains a chapter track the source probe never listed.
+
+Drop data streams from the copy (chapters are rewritten by -map_chapters),
+count only non-data streams in verify_output, and check that the chapter
+count is unchanged. Genuine missing or extra video, audio, subtitle and
+attachment streams still fail verification.
+
+Retire this patch when upstream's verify_output ignores chapter tracks and
+the remux does not duplicate them.
+
+diff --git a/app/mux/remux.py b/app/mux/remux.py
+index e8f8e50..1ed6d5d 100644
+--- a/app/mux/remux.py
++++ b/app/mux/remux.py
+@@ -130,6 +130,7 @@ async def probe(ffprobe_bin: str, path: Path) -> dict:
+             "json",
+             "-show_format",
+             "-show_streams",
++            "-show_chapters",
+             str(path),
+         ],
+         timeout=60,
+@@ -143,6 +144,18 @@ def _audio_streams(probe_data: dict) -> list[dict]:
+     return [s for s in probe_data["streams"] if s["codec_type"] == "audio"]
+ 
+ 
++def _counted_streams(probe_data: dict) -> list[dict]:
++    """Streams whose count verify_output compares.
++
++    MP4 stores chapters as a QuickTime chapter track (codec_type=data). ffmpeg
++    writes that track whenever chapters are mapped, even if the source listed
++    chapters only as container metadata, so counting every stream makes a
++    valid remux look like it gained a track. Data streams are ignored here;
++    chapter count is checked separately.
++    """
++    return [s for s in probe_data["streams"] if s.get("codec_type") != "data"]
++
++
+ @dataclass(frozen=True)
+ class AudioStreamPlan:
+     source_index: int  # audio-relative index to derive the clean tracks from
+@@ -258,6 +271,10 @@ async def build_clean_track(
+     filter_parts = []
+     codec_args: list[str] = []
+     map_args = ["-map", "0"]
++    # MP4 chapter tracks are data streams. Copying them and also mapping
++    # chapters writes the chapter track twice. Drop data streams here;
++    # -map_chapters writes the chapters back.
++    map_args += ["-map", "-0:d"]
+     for stale_index in plan.existing_clean_indices:
+         map_args += ["-map", f"-0:a:{stale_index}"]  # drop prior clean track(s) before re-adding fresh ones
+ 
+@@ -336,14 +353,24 @@ async def verify_output(
+     new_probe = await probe(ffprobe_bin, tmp_path)
+ 
+     # +1 per freshly-generated clean track, minus any stale clean track(s) from a
+-    # prior run that got replaced rather than kept.
+-    expected_streams = len(original_probe["streams"]) + len(new_track_output_indices) - stale_clean_tracks_dropped
+-    actual_streams = len(new_probe["streams"])
++    # prior run that got replaced rather than kept. Data streams (MP4 chapter
++    # tracks) are left out: see _counted_streams.
++    expected_streams = (
++        len(_counted_streams(original_probe)) + len(new_track_output_indices) - stale_clean_tracks_dropped
++    )
++    actual_streams = len(_counted_streams(new_probe))
+     if actual_streams != expected_streams:
+         raise RemuxError(
+             f"Stream count mismatch for {tmp_path}: expected {expected_streams}, got {actual_streams}"
+         )
+ 
++    orig_chapters = len(original_probe.get("chapters") or [])
++    new_chapters = len(new_probe.get("chapters") or [])
++    if orig_chapters != new_chapters:
++        raise RemuxError(
++            f"Chapter count mismatch for {tmp_path}: expected {orig_chapters}, got {new_chapters}"
++        )
++
+     orig_duration = float(original_probe["format"].get("duration", 0))
+     new_duration = float(new_probe["format"].get("duration", 0))
+     if orig_duration and abs(orig_duration - new_duration) > 2.0:
